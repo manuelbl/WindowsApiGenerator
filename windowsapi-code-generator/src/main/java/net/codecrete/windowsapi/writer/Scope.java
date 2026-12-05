@@ -121,7 +121,7 @@ public class Scope {
      */
     public void addEnums(Set<String> enumerations) {
         var foundEnums = metadata.findEnums(enumerations);
-        var foundEnumNames = foundEnums.stream().map(Type::name).collect(Collectors.toSet());
+        var foundEnumNames = foundEnums.stream().map(Type::nativeName).collect(Collectors.toSet());
         var missingEnums =
                 enumerations.stream().filter(name -> !foundEnumNames.contains(name)).collect(Collectors.toSet());
         if (missingEnums.isEmpty()) {
@@ -144,7 +144,7 @@ public class Scope {
      */
     public void addCallbackFunctions(Set<String> callbackFunctions) {
         var foundCallbackFunctions = metadata.findDelegates(callbackFunctions);
-        var foundCallbackFunctionNames = foundCallbackFunctions.stream().map(Type::name).collect(Collectors.toSet());
+        var foundCallbackFunctionNames = foundCallbackFunctions.stream().map(Type::nativeName).collect(Collectors.toSet());
         var missingCallbackFunctions =
                 callbackFunctions.stream().filter(name -> !foundCallbackFunctionNames.contains(name)).collect(Collectors.toSet());
 
@@ -193,6 +193,7 @@ public class Scope {
      *
      * @param constants names of constants
      */
+    @SuppressWarnings("java:S9435")
     public void addConstants(Set<String> constants) {
         var foundConstants = metadata.findConstants(constants);
         var foundConstantNames = foundConstants.stream().map(ConstantValue::name).collect(Collectors.toSet());

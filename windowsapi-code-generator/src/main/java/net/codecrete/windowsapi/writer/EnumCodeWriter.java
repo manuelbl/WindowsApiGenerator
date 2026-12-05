@@ -74,12 +74,14 @@ class EnumCodeWriter extends JavaCodeWriter<EnumType> {
 
     void writeEnumComment(JavaSourceFile<EnumType> file, boolean haveCommonPrefix) {
         var writer = file.writer();
+        var type = file.type();
         writer.printf("""
                         /**
-                         * {@code %1$s} %2$s
+                         * {@code %1$s} %2$s%3$s
                         """,
-                file.type().nativeName(),
-                file.type().isEnumFlags() ? "enumeration flags" : "enumeration");
+                type.nativeName(),
+                type.isEnumFlags() ? "enumeration flags" : "enumeration",
+                getArchitecturePostfix(type));
 
         if (haveCommonPrefix) {
             writer.printf("""

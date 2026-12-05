@@ -106,6 +106,7 @@ class StructCodeWriter extends JavaCodeWriter<Struct> {
         writer.println("}");
     }
 
+    @SuppressWarnings("java:S9435")
     private void writeLayout(JavaSourceFile<Struct> file) {
         var writer = file.writer();
         var type = file.type();
@@ -147,6 +148,7 @@ class StructCodeWriter extends JavaCodeWriter<Struct> {
                 """, type.structSize());
     }
 
+    @SuppressWarnings("java:S9435")
     private void writeAllocationMethods(JavaSourceFile<Struct> file) {
         var writer = file.writer();
         var type = file.type();
@@ -521,12 +523,7 @@ class StructCodeWriter extends JavaCodeWriter<Struct> {
         var postfix = "";
         if (type.isUnion())
             postfix = " (union)";
-        if (!type.name().equals(type.nativeName())) {
-            if (type.name().endsWith("_X64"))
-                postfix += " (X64 only)";
-            if (type.name().endsWith("_ARM64"))
-                postfix += " (ARM64 only)";
-        }
+        postfix += getArchitecturePostfix(type);
 
         writer.printf("""
                         /**

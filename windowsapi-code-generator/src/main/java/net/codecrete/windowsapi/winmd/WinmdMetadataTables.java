@@ -83,25 +83,35 @@ class WinmdMetadataTables implements MetadataSource {
         this.stringHeap = rawTables.stringHeap();
         this.blobHeap = rawTables.blobHeap();
 
-        classLayouts = tables[CLASS_LAYOUT];
-        constants = tables[CONSTANT];
-        customAttributes = tables[CUSTOM_ATTRIBUTE];
-        fields = tables[FIELD];
-        fieldLayouts = tables[FIELD_LAYOUT];
-        implMaps = tables[IMPL_MAP];
-        interfaceImpls = tables[INTERFACE_IMPL];
-        memberRefs = tables[MEMBER_REF];
-        methodDefs = tables[METHOD_DEF];
-        moduleRefs = tables[MODULE_REF];
-        nestedClasses = tables[NESTED_CLASS];
-        params = tables[PARAM];
-        typeDefs = tables[TYPE_DEF];
-        typeRefs = tables[TYPE_REF];
+        classLayouts = tableOrEmpty(CLASS_LAYOUT);
+        constants = tableOrEmpty(CONSTANT);
+        customAttributes = tableOrEmpty(CUSTOM_ATTRIBUTE);
+        fields = tableOrEmpty(FIELD);
+        fieldLayouts = tableOrEmpty(FIELD_LAYOUT);
+        implMaps = tableOrEmpty(IMPL_MAP);
+        interfaceImpls = tableOrEmpty(INTERFACE_IMPL);
+        memberRefs = tableOrEmpty(MEMBER_REF);
+        methodDefs = tableOrEmpty(METHOD_DEF);
+        moduleRefs = tableOrEmpty(MODULE_REF);
+        nestedClasses = tableOrEmpty(NESTED_CLASS);
+        params = tableOrEmpty(PARAM);
+        typeDefs = tableOrEmpty(TYPE_DEF);
+        typeRefs = tableOrEmpty(TYPE_REF);
 
         // coded index widths needed for primary-key lookups (see ECMA-335, II.24.2.6)
         hasConstantIndexWidth = codedIndexWidth(HAS_CONSTANT_TABLES);
         hasCustomAttributeIndexWidth = codedIndexWidth(HAS_CUSTOM_ATTRIBUTE_TABLES);
         memberForwardedIndexWidth = codedIndexWidth(MEMBER_FORWARDED_TABLES);
+    }
+
+    /**
+     * Gets the table with the specified index, or an empty table if the file does not contain it.
+     *
+     * @param tableIndex the table index
+     * @return the table
+     */
+    private Table tableOrEmpty(int tableIndex) {
+        return tables[tableIndex] != null ? tables[tableIndex] : new Table(0);
     }
 
     @Override

@@ -54,13 +54,37 @@ import static net.codecrete.windowsapi.winmd.tables.TypeDef.VISIBILITY_NESTED_PU
 import static net.codecrete.windowsapi.winmd.tables.TypeDef.VISIBILITY_PUBLIC;
 
 /**
- * Processes a .winmd file and creates the connected data structure described the types, methods, etc.
+ * Processes the .winmd files and creates the connected data structure described the types, methods, etc.
+ * <p>
+ * Each instance processes a single .winmd file. All instances add to the same {@link Metadata} instance.
+ * The files reference each other's types (by namespace and name). Therefore, each build stage is run
+ * for all files before the next stage starts.
+ * </p>
+ * <p>
+ * The {@code TypeDef} and {@code MethodDef} indexes are only unique within a file. In the metadata,
+ * they are made unique by adding an offset per file (see {@link #globalIndex(int)}).
+ * Indexes passed to the {@link MetadataSource} are always the file-local indexes.
+ * </p>
  */
 @SuppressWarnings("java:S4274")
 public class MetadataBuilder implements TypeLookup {
     private static final String APIS = "Apis";
 
+    /**
+     * Built-in .winmd files (resource names).
+     * <p>
+     * Direct3D 12 is not part of the Win32 metadata but published separately.
+     * </p>
+     */
+    private static final List<String> WINMD_FILES = List.of("Windows.Win32.winmd", "Microsoft.Direct3D.D3D12.winmd");
+
+    /**
+     * Offset between the global definition indexes of consecutive .winmd files.
+     */
+    private static final int FILE_INDEX_OFFSET = 10_000_000;
+
     private final MetadataSource metadataSource;
+    private final int indexOffset;
     private final Metadata metadata;
     private final VariantTransformation variantTransformation;
     private final Primitive[] primitiveTypes = new Primitive[15];
@@ -73,23 +97,45 @@ public class MetadataBuilder implements TypeLookup {
     private final Struct systemGuidType;
 
     /**
-     * Loads the metadata from the built-in .winmd file.
+     * Loads the metadata from the built-in .winmd files.
      *
      * @return the loaded metadata
      */
     public static Metadata load() {
-        try (var stream = MetadataBuilder.class.getClassLoader().getResourceAsStream("Windows.Win32.winmd")) {
-            var builder = new MetadataBuilder(new WinmdMetadataTables(new WinmdReader(stream).rawTables()));
-            return builder.build();
+        var metadata = new Metadata();
+        var variantTransformation = new VariantTransformation(metadata);
+        var builders = new ArrayList<MetadataBuilder>();
+        for (int i = 0; i < WINMD_FILES.size(); i += 1)
+            builders.add(new MetadataBuilder(readWinmd(WINMD_FILES.get(i)), i * FILE_INDEX_OFFSET, metadata,
+                    variantTransformation));
+
+        builders.forEach(MetadataBuilder::buildTypes);
+        builders.forEach(MetadataBuilder::buildMethodsAndConstants);
+        builders.forEach(MetadataBuilder::buildTypeFields);
+        builders.forEach(MetadataBuilder::convertGuidConstants);
+        builders.forEach(MetadataBuilder::buildMethodParameters);
+        builders.forEach(MetadataBuilder::buildDelegateSignatures);
+        variantTransformation.splitCombinedVariants();
+        calculateTypeLayout(metadata);
+        return metadata;
+    }
+
+    private static MetadataSource readWinmd(String resourceName) {
+        try (var stream = MetadataBuilder.class.getClassLoader().getResourceAsStream(resourceName)) {
+            if (stream == null)
+                throw new WinmdException("Resource '" + resourceName + "' not found");
+            return new WinmdMetadataTables(new WinmdReader(stream).rawTables());
         } catch (IOException e) {
-            throw new WinmdException("Cannot open resource 'Windows.Win32.winmd'", e);
+            throw new WinmdException("Cannot open resource '" + resourceName + "'", e);
         }
     }
 
-    private MetadataBuilder(MetadataSource metadataSource) {
+    private MetadataBuilder(MetadataSource metadataSource, int indexOffset, Metadata metadata,
+                            VariantTransformation variantTransformation) {
         this.metadataSource = metadataSource;
-        metadata = new Metadata();
-        variantTransformation = new VariantTransformation(metadata);
+        this.indexOffset = indexOffset;
+        this.metadata = metadata;
+        this.variantTransformation = variantTransformation;
 
         primitiveTypes[ElementTypes.VOID] = metadata.getPrimitive(PrimitiveKind.VOID);
         primitiveTypes[ElementTypes.BOOLEAN] = metadata.getPrimitive(PrimitiveKind.BOOL);
@@ -114,16 +160,42 @@ public class MetadataBuilder implements TypeLookup {
         systemGuidType = ((Struct) metadata.getType("System", "Guid"));
     }
 
-    private Metadata build() {
-        buildTypes();
-        buildMethodsAndConstants();
-        buildTypeFields();
-        convertGuidConstants();
-        buildMethodParameters();
-        buildDelegateSignatures();
-        variantTransformation.splitCombinedVariants();
-        calculateTypeLayout();
-        return metadata;
+    /**
+     * Converts a file-local definition index into the index used in the metadata.
+     *
+     * @param localIndex the file-local index
+     * @return the global index
+     */
+    private int globalIndex(int localIndex) {
+        return localIndex + indexOffset;
+    }
+
+    /**
+     * Converts a definition index used in the metadata into the file-local index.
+     *
+     * @param globalIndex the global index
+     * @return the file-local index
+     */
+    private int localIndex(int globalIndex) {
+        return globalIndex - indexOffset;
+    }
+
+    /**
+     * Indicates if the definition index belongs to this builder's .winmd file.
+     *
+     * @param globalIndex the global index
+     * @return {@code true} if it belongs to this file
+     */
+    private boolean isOwnIndex(int globalIndex) {
+        return globalIndex >= indexOffset && globalIndex < indexOffset + FILE_INDEX_OFFSET;
+    }
+
+    private Stream<Type> ownTypes() {
+        return metadata.types().filter(type -> isOwnIndex(type.typeDefIndex()));
+    }
+
+    private Stream<Method> ownMethods() {
+        return metadata.methods().filter(method -> isOwnIndex(method.methodDefIndex()));
     }
 
     /**
@@ -136,9 +208,9 @@ public class MetadataBuilder implements TypeLookup {
         }
     }
 
-    @SuppressWarnings("java:S3776")
+    @SuppressWarnings({"java:S3776", "java:S9435"})
     private void buildType(int typeDefIndex) {
-        assert metadata.getTypeByTypeDefIndex(typeDefIndex) == null;
+        assert metadata.getTypeByTypeDefIndex(globalIndex(typeDefIndex)) == null;
 
         var typeDef = metadataSource.getTypeDef(typeDefIndex);
         var typeName = metadataSource.getString(typeDef.typeName());
@@ -174,9 +246,9 @@ public class MetadataBuilder implements TypeLookup {
             assert nestedClass != null;
             // The spec guarantees that the enclosing type precedes the nested type.
             // So the type must already exist.
-            if (variantTransformation.isUnsupportedVariant(nestedClass.enclosingClass()))
+            if (variantTransformation.isUnsupportedVariant(globalIndex(nestedClass.enclosingClass())))
                 return;
-            var enclosingTypeCandidate = metadata.getTypeByTypeDefIndex(nestedClass.enclosingClass());
+            var enclosingTypeCandidate = metadata.getTypeByTypeDefIndex(globalIndex(nestedClass.enclosingClass()));
             assert enclosingTypeCandidate instanceof Struct;
             enclosingType = (Struct) enclosingTypeCandidate;
         }
@@ -186,16 +258,17 @@ public class MetadataBuilder implements TypeLookup {
         assert typeKind != null;
         var type = switch (typeKind) {
             case TypeKind.STRUCT -> new Struct(
-                    typeName, namespace, typeDefIndex,
+                    typeName, namespace, globalIndex(typeDefIndex),
                     isUnion, packageSize, classSize,
                     enclosingType, customAttributesData.structSizeField, customAttributesData.guidConstant
             );
-            case TypeKind.ENUM -> new EnumType(typeName, namespace, typeDefIndex, customAttributesData.isEnumFlags);
-            case TypeKind.DELEGATE -> new Delegate(typeName, namespace, typeDefIndex);
+            case TypeKind.ENUM ->
+                    new EnumType(typeName, namespace, globalIndex(typeDefIndex), customAttributesData.isEnumFlags);
+            case TypeKind.DELEGATE -> new Delegate(typeName, namespace, globalIndex(typeDefIndex));
             case TypeKind.COM_INTERFACE ->
-                    new ComInterface(typeName, namespace, typeDefIndex, customAttributesData.guidConstant);
+                    new ComInterface(typeName, namespace, globalIndex(typeDefIndex), customAttributesData.guidConstant);
             case TypeKind.ATTRIBUTE -> null;
-            case TypeKind.ALIAS -> metadata.makeAliasFor(typeDefIndex, typeName, namespace);
+            case TypeKind.ALIAS -> metadata.makeAliasFor(globalIndex(typeDefIndex), typeName, namespace);
 
             default -> throw new AssertionError("Unsupported type: " + typeKind);
         };
@@ -219,7 +292,7 @@ public class MetadataBuilder implements TypeLookup {
      * Adds the field details to each type.
      */
     private void buildTypeFields() {
-        metadata.types().forEach(this::buildFields);
+        ownTypes().forEach(this::buildFields);
     }
 
     /**
@@ -233,7 +306,7 @@ public class MetadataBuilder implements TypeLookup {
         if (type instanceof EnumType enumType && enumType.members() != null)
             return;
 
-        var fields = getFields(type.typeDefIndex(),
+        var fields = getFields(localIndex(type.typeDefIndex()),
                 type instanceof Struct struct ? struct : null,
                 type instanceof EnumType enumType ? enumType.namespace().name() : null);
 
@@ -316,7 +389,7 @@ public class MetadataBuilder implements TypeLookup {
     private void convertGuidConstants() {
         // Some structs have no fields but a GUID value.
         // They are converted to GUID constants.
-        var guidConstants = metadata.types()
+        var guidConstants = ownTypes()
                 .filter(this::isGuidConstant)
                 .map(Struct.class::cast)
                 .toList();
@@ -347,7 +420,7 @@ public class MetadataBuilder implements TypeLookup {
     /**
      * Calculates the layouts of all types
      */
-    private void calculateTypeLayout() {
+    private static void calculateTypeLayout(Metadata metadata) {
         var calculator = new StructLayouter();
         metadata.types().forEach(type -> {
             if (type instanceof Struct struct)
@@ -424,7 +497,7 @@ public class MetadataBuilder implements TypeLookup {
         return StreamSupport.stream(metadataSource.getMethodDefs(typeDefIndex).spliterator(), false)
                 .map(methodDef -> {
                     var methodName = metadataSource.getString(methodDef.name());
-                    return new Method(methodName, parentNamespace, methodDef.index());
+                    return new Method(methodName, parentNamespace, globalIndex(methodDef.index()));
                 });
     }
 
@@ -432,7 +505,7 @@ public class MetadataBuilder implements TypeLookup {
      * Adds the method parameters to the methods.
      */
     private void buildMethodParameters() {
-        metadata.methods().forEach(this::buildMethodParameters);
+        ownMethods().forEach(this::buildMethodParameters);
     }
 
     /**
@@ -442,7 +515,8 @@ public class MetadataBuilder implements TypeLookup {
      */
     private void buildMethodParameters(Method method) {
         assert method.methodDefIndex() != 0;
-        var memberForwarded = CodedIndex.encode(METHOD_DEF, method.methodDefIndex(),
+        var methodDefIndex = localIndex(method.methodDefIndex());
+        var memberForwarded = CodedIndex.encode(METHOD_DEF, methodDefIndex,
                 CodedIndexes.MEMBER_FORWARDED_TABLES);
         var implMap = metadataSource.getImplMap(memberForwarded);
         if (implMap != null) {
@@ -455,7 +529,7 @@ public class MetadataBuilder implements TypeLookup {
             method.setSupportsLastError((implMap.flags() & SUPPORTS_LAST_ERROR) != 0);
         }
 
-        var methodDef = metadataSource.getMethodDef(method.methodDefIndex());
+        var methodDef = metadataSource.getMethodDef(methodDefIndex);
         var methodSignature =
                 signatureDecoder.decodeMethodDefSignature(metadataSource.getBlob(methodDef.signature()));
         var returnType = methodSignature.returnType();
@@ -464,7 +538,7 @@ public class MetadataBuilder implements TypeLookup {
 
         var parameters = new Parameter[methodSignature.paramTypes().length];
         int index = 0;
-        for (var param : metadataSource.getParameters(method.methodDefIndex())) {
+        for (var param : metadataSource.getParameters(methodDefIndex)) {
             String paramName = metadataSource.getString(param.name());
             if (param.sequence() < 1) {
                 // return type
@@ -485,7 +559,7 @@ public class MetadataBuilder implements TypeLookup {
     }
 
     private void buildDelegateSignatures() {
-        metadata.types().forEach(type -> {
+        ownTypes().forEach(type -> {
             if (type instanceof Delegate delegate)
                 buildDelegateSignature(delegate);
             if (type instanceof ComInterface comInterface)
@@ -494,7 +568,7 @@ public class MetadataBuilder implements TypeLookup {
     }
 
     private void buildDelegateSignature(Delegate delegate) {
-        var invoke = createMethods(delegate.typeDefIndex(), delegate.namespace())
+        var invoke = createMethods(localIndex(delegate.typeDefIndex()), delegate.namespace())
                 .filter(method -> method.name().equals("Invoke"))
                 .findFirst();
         invoke.ifPresentOrElse(method -> {
@@ -506,8 +580,9 @@ public class MetadataBuilder implements TypeLookup {
     }
 
     private void buildComInterfaceMethods(ComInterface comInterface) {
-        comInterface.setImplementedInterfaces(getInterfaces(comInterface.typeDefIndex()));
-        comInterface.setMethods(createMethods(comInterface.typeDefIndex(), comInterface.namespace()).toList());
+        var typeDefIndex = localIndex(comInterface.typeDefIndex());
+        comInterface.setImplementedInterfaces(getInterfaces(typeDefIndex));
+        comInterface.setMethods(createMethods(typeDefIndex, comInterface.namespace()).toList());
         comInterface.methods().forEach(this::buildMethodParameters);
     }
 
@@ -543,7 +618,7 @@ public class MetadataBuilder implements TypeLookup {
         if (typeDefOrRefIndex.table() == TYPE_REF) {
             var typeRef = metadataSource.getTypeRef(typeDefOrRefIndex.index());
             var resolutionScopeIndex = typeRef.resolutionScopeIndex();
-            if (resolutionScopeIndex.table() == ASSEMBLY_REF && resolutionScopeIndex.index() == 1) {
+            if (resolutionScopeIndex.table() == ASSEMBLY_REF) {
                 namespace = metadataSource.getString(typeRef.typeNamespace());
                 name = metadataSource.getString(typeRef.typeName());
             } else {
@@ -569,7 +644,7 @@ public class MetadataBuilder implements TypeLookup {
 
     @Override
     public Type getTypeByTypeDef(int typeDefIndex) {
-        return metadata.getTypeByTypeDefIndex(typeDefIndex);
+        return metadata.getTypeByTypeDefIndex(globalIndex(typeDefIndex));
     }
 
     @Override
@@ -587,12 +662,14 @@ public class MetadataBuilder implements TypeLookup {
             }
             case MODULE -> metadata.getType(namespace, name);
             case ASSEMBLY_REF -> {
-                if (name.equals(systemGuidType.name()) && namespace.equals(systemGuidType.namespace().name())) {
-                    yield systemGuidType;
-                } else {
+                // Types of the other .winmd files and System.Guid are part of the metadata.
+                // Other external types are only supported as pointers.
+                var type = metadata.getType(namespace, name);
+                if (type == null) {
                     assert externalTypeAllowed;
-                    yield voidPointerType;
+                    type = voidPointerType;
                 }
+                yield type;
             }
             default -> throw new AssertionError("Resolution scope MODULE is not supported");
         };

@@ -9,7 +9,9 @@ select a scope → generate Java source.
 ### Reading metadata
 
 **winmd**:
-The binary `Windows.Win32.winmd` file: Windows API metadata in PE / ECMA-335 form.
+A binary Windows API metadata file in PE / ECMA-335 form. There are two of them:
+`Windows.Win32.winmd` (Win32 API) and `Microsoft.Direct3D.D3D12.winmd` (Direct3D 12).
+They reference each other's types.
 _Avoid_: assembly, DLL.
 
 **WinmdReader**:
@@ -31,11 +33,12 @@ The immutable hand-off between **WinmdReader** and `WinmdMetadataTables`: the ra
 
 **Metadata**:
 The fully built, in-memory model of the Windows API — namespaces, types, methods,
-constants — produced by **MetadataBuilder** from a **MetadataSource**. The result the
+constants — produced by **MetadataBuilder** from the **MetadataSource**s. The result the
 rest of the pipeline consumes.
 
 **MetadataBuilder**:
-Drives the multi-stage construction of **Metadata** from a **MetadataSource**.
+Drives the multi-stage construction of **Metadata**. One instance per **winmd** file
+(each with its own **MetadataSource**); all add to the same **Metadata**.
 
 **Scope**:
 The user-selected set of types, functions, and constants to generate, plus its
@@ -51,7 +54,7 @@ The seam between deciding what Java source to emit and where the bytes go
 
 - **WinmdReader** parses one **winmd** file and produces **RawTables**
 - `WinmdMetadataTables` adapts **RawTables** to the **MetadataSource** seam
-- **MetadataBuilder** reads a **MetadataSource** and produces **Metadata**
+- **MetadataBuilder** reads a **MetadataSource** per **winmd** file and produces a single **Metadata**
 - A **Scope** selects from **Metadata**; the code writers emit it through a **SourceFileSink**
 
 ## Example dialogue

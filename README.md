@@ -67,8 +67,12 @@ The NuGet package mainly contains a `.winmd` file with the metadata.
 [ECMA-335](https://www.ecma-international.org/publications-and-standards/standards/ecma-335/)
 defines the format of `.winmd` files. It is the binary format used by .NET binaries.
 
-This library includes the `Windows.Win32.winmd` file and uses it as the basis
-for generating Windows API code.
+Direct3D 12 is not part of this metadata. Its metadata is published separately
+as part of the DirectX 12 Agility SDK in the
+[Microsoft.Direct3D.D3D12 NuGet package](https://www.nuget.org/packages/Microsoft.Direct3D.D3D12).
+
+This library includes the `Windows.Win32.winmd` and `Microsoft.Direct3D.D3D12.winmd` files
+and uses them as the basis for generating Windows API code.
 
 
 ## _Windows API Generator_ vs _Jextract_

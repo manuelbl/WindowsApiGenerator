@@ -32,9 +32,13 @@ import static net.codecrete.windowsapi.metadata.Architecture.X64;
 /**
  * Deals with processor-architecture-specific types and methods.
  * <p>
- * 32-bit variants are removed. Architecture-specific variants are renamed
- * to have a unique name. Types that are indirectly architecture-specific are
- * duplicated and renamed.
+ * 32-bit variants are removed. Architecture-specific variants (structs, delegates
+ * and enumerations) are renamed to have a unique name. Types that are indirectly
+ * architecture-specific are duplicated and renamed.
+ * </p>
+ * <p>
+ * Enumerations never make other types architecture-specific as they are
+ * represented by their (architecture-independent) base type.
  * </p>
  */
 @SuppressWarnings("java:S2447")
@@ -76,7 +80,7 @@ class VariantTransformation {
         if (architecture == (X64 | ARM64))
             return false;
 
-        assert type instanceof Struct || type instanceof Delegate;
+        assert type instanceof Struct || type instanceof Delegate || type instanceof EnumType;
         var variants = typeVariants.computeIfAbsent(type.name(), k -> new HashMap<>());
         variants.put(architecture, type);
         if (type instanceof Struct struct)
@@ -156,6 +160,17 @@ class VariantTransformation {
             arm64Replacements.put(type, arm64Type);
         }
 
+        // type references are resolved by name, yielding one of the variants;
+        // replace it with the variant of the matching architecture
+        for (var variants : typeVariants.values()) {
+            var x64Type = variants.get(X64);
+            var arm64Type = variants.get(ARM64);
+            if (x64Type != null && arm64Type != null) {
+                x64Replacements.put(arm64Type, x64Type);
+                arm64Replacements.put(x64Type, arm64Type);
+            }
+        }
+
         // rename X64 variants
         typeVariants.values().stream()
                 .map(it -> it.get(X64))
@@ -169,18 +184,17 @@ class VariantTransformation {
                 .forEach(it -> renameType(it, ARM64_SUFFIX));
 
         // replace used types with the architecture-specific variant
-        for (var type : x64Replacements.values())
-            type.replaceTypes(it -> replaceType(it, x64Replacements));
-        for (var type : arm64Replacements.values())
-            type.replaceTypes(it -> replaceType(it, arm64Replacements));
-        typeVariants.values().stream()
-                .map(it -> it.get(X64))
-                .filter(Objects::nonNull)
-                .forEach(type -> type.replaceTypes(it -> replaceType(it, x64Replacements)));
-        typeVariants.values().stream()
-                .map(it -> it.get(ARM64))
-                .filter(Objects::nonNull)
-                .forEach(type -> type.replaceTypes(it -> replaceType(it, arm64Replacements)));
+        // (in the duplicated types and the original variants)
+        var x64Types = new HashSet<>(x64Replacements.values());
+        var arm64Types = new HashSet<>(arm64Replacements.values());
+        for (var variants : typeVariants.values()) {
+            if (variants.containsKey(X64))
+                x64Types.add(variants.get(X64));
+            if (variants.containsKey(ARM64))
+                arm64Types.add(variants.get(ARM64));
+        }
+        x64Types.forEach(type -> type.replaceTypes(it -> replaceType(it, x64Replacements)));
+        arm64Types.forEach(type -> type.replaceTypes(it -> replaceType(it, arm64Replacements)));
 
         metadata.methods()
                 .filter(method -> method.name().endsWith(X64_SUFFIX))

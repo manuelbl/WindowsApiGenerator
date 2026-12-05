@@ -166,6 +166,26 @@ class JavaCodeWriter<T extends Type> {
     }
 
     /**
+     * Gets the comment postfix for architecture-specific variants.
+     * <p>
+     * Architecture-specific variants have a name with an architecture suffix
+     * that differs from the native name.
+     * </p>
+     *
+     * @param type the type
+     * @return the postfix (e.g., " (X64 only)"), or an empty string if the type is not architecture-specific
+     */
+    static String getArchitecturePostfix(Type type) {
+        if (type.name().equals(type.nativeName()))
+            return "";
+        if (type.name().endsWith("_X64"))
+            return " (X64 only)";
+        if (type.name().endsWith("_ARM64"))
+            return " (ARM64 only)";
+        return "";
+    }
+
+    /**
      * Writes Java code to initialize a variable with a given address layout.
      *
      * @param writer        the print writer

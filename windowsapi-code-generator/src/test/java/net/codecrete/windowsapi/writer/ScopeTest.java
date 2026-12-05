@@ -94,6 +94,17 @@ class ScopeTest {
     }
 
     @Test
+    void addEnums_addsArchitectureVariants() {
+        var scope = new Scope(metadata, eventListener);
+        scope.addEnums(Set.of("WHV_REGISTER_NAME"));
+
+        assertThat(recordedEvents).isEmpty();
+        assertThat(scope.types()).hasSize(2)
+                .extracting(Type::name).containsExactlyInAnyOrder("WHV_REGISTER_NAME_X64", "WHV_REGISTER_NAME_ARM64");
+        assertThat(scope.hasInvalidArguments()).isFalse();
+    }
+
+    @Test
     void addEnums_rejectsInvalidName() {
         var scope = new Scope(metadata, eventListener);
         scope.addEnums(Set.of("Invalid"));
