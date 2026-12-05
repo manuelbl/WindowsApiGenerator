@@ -10,7 +10,7 @@ plugins {
 }
 
 group = "net.codecrete.windows-api"
-version = "0.8.11"
+version = "0.8.12-SNAPSHOT"
 
 java {
     sourceCompatibility = JavaVersion.VERSION_21
@@ -27,7 +27,7 @@ repositories {
 }
 
 dependencies {
-    implementation("net.codecrete.windows-api:code-generator:0.8.11")
+    implementation("net.codecrete.windows-api:code-generator:0.8.12-SNAPSHOT")
 }
 
 testing {

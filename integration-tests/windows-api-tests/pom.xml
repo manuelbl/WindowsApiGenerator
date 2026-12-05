@@ -61,7 +61,7 @@
       <plugin>
         <groupId>net.codecrete.windows-api</groupId>
         <artifactId>windowsapi-maven-plugin</artifactId>
-        <version>0.8.11</version>
+        <version>0.8.12-SNAPSHOT</version>
         <executions>
           <execution>
             <goals>
