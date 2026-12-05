@@ -11,3 +11,4 @@ integration-tests/windows-api-tests/mickey.png
 build
 gradle-plugin-repo/
 sample_file.txt
+.vscode/
